@@ -15,6 +15,13 @@ function jsonResponse(data, status = 200, extraHeaders = {}) {
   });
 }
 
+function createUploadId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -38,7 +45,10 @@ export default {
 
       if (request.method === "GET") {
         const plant = url.searchParams.get("plant");
-        const limit = Math.min(Number(url.searchParams.get("limit") || 20), 100);
+        const rawLimit = Number(url.searchParams.get("limit") || 20);
+        const limit = Number.isFinite(rawLimit)
+          ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100)
+          : 20;
 
         const stmt = plant
           ? env.DB_SCM.prepare(
@@ -67,13 +77,12 @@ export default {
           return jsonResponse({ ok: false, error: "payload is required" }, 400);
         }
 
-        const id =
-          body.id ||
-          (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
-        const plant = body.plant ? String(body.plant) : null;
-        const sourceName = body.source_name ? String(body.source_name) : null;
-        const uploadedBy = body.uploaded_by ? String(body.uploaded_by) : null;
-        const payloadJson = typeof payload === "string" ? payload : JSON.stringify(payload);
+        const id = body?.id ? String(body.id) : createUploadId();
+        const plant = body?.plant ? String(body.plant) : null;
+        const sourceName = body?.source_name ? String(body.source_name) : null;
+        const uploadedBy = body?.uploaded_by ? String(body.uploaded_by) : null;
+        const payloadJson =
+          typeof payload === "string" ? payload : JSON.stringify(payload);
 
         await env.DB_SCM.prepare(
           `INSERT INTO uploads (id, plant, source_name, payload_json, uploaded_by)
@@ -82,9 +91,11 @@ export default {
           .bind(id, plant, sourceName, payloadJson, uploadedBy)
           .run();
 
-        return jsonResponse({ ok: true, id, plant, source_name: sourceName }, 201, {
-          "Cache-Control": "no-store",
-        });
+        return jsonResponse(
+          { ok: true, id, plant, source_name: sourceName },
+          201,
+          { "Cache-Control": "no-store" }
+        );
       }
 
       return jsonResponse({ ok: false, error: "Method not allowed" }, 405);
