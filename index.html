@@ -5963,7 +5963,8 @@ async function handleExcelUpload(e) {
         date: dateStr,
         uploaded_by: "admin",
         snapshot_id: snap.id,
-        counts: { TSHIRTBAG: tRows.length, AGRI: aRows.length }
+        counts: { TSHIRTBAG: tRows.length, AGRI: aRows.length },
+        snapshot: snap
       }).catch(() => {});
     }
     state.snapshots = (await getAllSnapshots()).sort((a,b) => a.date.localeCompare(b.date));
@@ -6163,7 +6164,27 @@ document.getElementById("importJsonInput").addEventListener("change", async e =>
 });
 
 init(true);
+
+async function syncSnapshotsFromCloudOnLoad() {
+  const syncApi = window.ScmCloudSync;
+  if (!syncApi || typeof syncApi.terapkanSnapshotCloudKeLokal !== "function") return;
+  try {
+    const applied = await syncApi.terapkanSnapshotCloudKeLokal(putSnapshot);
+    if (applied > 0) {
+      const deletedSet = getDeletedDates();
+      const snaps = (await getAllSnapshots())
+        .filter(s => !deletedSet.has(s.date))
+        .sort((a, b) => a.date.localeCompare(b.date));
+      if (snaps.length) {
+        state.snapshots = snaps;
+        state.activeDate = snaps[snaps.length - 1].date;
+        syncUploadDateInputs(state.activeDate);
+        renderAll();
+      }
+    }
+  } catch (_) {}
+}
 </script>
-<script src="./cloud-sync.js"></script>
+<script src="./cloud-sync.js" onload="syncSnapshotsFromCloudOnLoad()"></script>
 
 </body></html>
