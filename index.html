@@ -5393,17 +5393,20 @@ async function removeUploadedDate(target) {
   if (!target) return;
   await deleteSnapshot(target);
   if (window.ScmCloudSync && typeof window.ScmCloudSync.catatHapusCloud === "function") {
-    window.ScmCloudSync.catatHapusCloud(target)
-      .then(r => {
-        if (r && r.ok) {
-          updateCloudStatusUI(`Cloud: hapus ${target}`);
-        } else {
-          updateCloudStatusUI(`Cloud: hapus lokal saja (${target})`, true);
-        }
-      })
-      .catch(() => {
+    try {
+      const r = await window.ScmCloudSync.catatHapusCloud(target);
+      if (r && r.ok) {
+        updateCloudStatusUI(`Cloud: hapus ${target}`);
+      } else {
         updateCloudStatusUI(`Cloud: hapus lokal saja (${target})`, true);
-      });
+        showWarning("Hapus di Cloud D1 Belum Aktif", [
+          `Data <b>${target}</b> sudah terhapus di perangkat ini, namun endpoint Worker belum menghapus barisnya di D1 (status ${r?.status || 0}).`,
+          "Saat Sync Cloud di perangkat lain/komputer, baris yang masih ada di D1 akan muncul kembali sampai DELETE di Worker aktif atau barisnya dihapus di D1."
+        ]);
+      }
+    } catch (_) {
+      updateCloudStatusUI(`Cloud: hapus lokal saja (${target})`, true);
+    }
   }
   state.snapshots = (await getAllSnapshots()).sort((a,b) => a.date.localeCompare(b.date));
   if (!state.snapshots.length) {
