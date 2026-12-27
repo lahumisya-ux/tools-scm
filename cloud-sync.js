@@ -5,12 +5,87 @@
     upload: `${WORKER_BASE}/api/uploads`,
   };
 
+  function normalizeDateKey(val) {
+    if (!val) return "";
+    const str = String(val).trim();
+    const match = str.match(/\d{4}-\d{2}-\d{2}/);
+    return match ? match[0] : str;
+  }
+
+  function parsePayloadJson(row) {
+    let raw = row && Object.prototype.hasOwnProperty.call(row, "payload_json")
+      ? row.payload_json
+      : row;
+
+    for (let i = 0; i < 2; i += 1) {
+      if (typeof raw !== "string") break;
+      try {
+        raw = JSON.parse(raw);
+      } catch (_) {
+        return null;
+      }
+    }
+    return raw && typeof raw === "object" ? raw : null;
+  }
+
+  function extractSnapshot(row) {
+    const parsed = parsePayloadJson(row);
+    if (!parsed || typeof parsed !== "object") return null;
+
+    const candidate =
+      parsed.snapshot && typeof parsed.snapshot === "object"
+        ? parsed.snapshot
+        : parsed.data && parsed.data.snapshot && typeof parsed.data.snapshot === "object"
+        ? parsed.data.snapshot
+        : parsed.data && typeof parsed.data === "object" && (parsed.data.TSHIRTBAG || parsed.data.AGRI)
+        ? parsed
+        : null;
+
+    if (!candidate) return null;
+
+    const dateKey = normalizeDateKey(
+      candidate.date ||
+        candidate.id ||
+        parsed.date ||
+        parsed.snapshot_id ||
+        row?.date ||
+        ""
+    );
+    const dataObj = candidate.data || candidate;
+
+    if (!dateKey || !dataObj || typeof dataObj !== "object") return null;
+
+    return {
+      ...candidate,
+      id: String(candidate.id || dateKey),
+      date: dateKey,
+      data: dataObj,
+    };
+  }
+
+  function getRowTimestamp(row, snap) {
+    const candidates = [
+      row?.updated_at,
+      row?.created_at,
+      snap?.updatedAt,
+      snap?.createdAt,
+      row?.id,
+    ];
+    for (const c of candidates) {
+      if (!c) continue;
+      const ms = Date.parse(String(c));
+      if (!Number.isNaN(ms)) return ms;
+    }
+    return 0;
+  }
+
   async function safeFetch(url, options = {}) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 20000);
     try {
       const res = await fetch(url, {
         ...options,
+        cache: "no-store",
         signal: controller.signal,
         headers: {
           "Content-Type": "application/json",
@@ -26,31 +101,59 @@
       }
       return { ok: res.ok, status: res.status, data };
     } catch (err) {
-      return { ok: false, status: 0, error: String(err && err.message ? err.message : err) };
+      return {
+        ok: false,
+        status: 0,
+        error: String(err && err.message ? err.message : err),
+      };
     } finally {
       clearTimeout(timer);
     }
   }
 
-  async function muatUploadCloud() {
-    const res = await safeFetch(ENDPOINTS.list, { method: "GET" });
-    if (!res.ok || !res.data) return [];
+  async function muatUploadCloud(options = {}) {
+    const bust = options.bustCache === false ? "" : `?_t=${Date.now()}`;
+    const res = await safeFetch(`${ENDPOINTS.list}${bust}`, { method: "GET" });
+    if (!res.ok || !res.data) {
+      window.__SCM_CLOUD_LAST_ERROR__ = res.error || `HTTP ${res.status}`;
+      return [];
+    }
     const rows = Array.isArray(res.data.data)
       ? res.data.data
       : Array.isArray(res.data)
       ? res.data
       : [];
     window.__SCM_CLOUD_UPLOADS__ = rows;
+    window.__SCM_CLOUD_LAST_ERROR__ = null;
     return rows;
   }
 
   async function simpanUploadCloud(payload) {
-    const body = {
-      plant: payload?.plant || "Jombang",
-      source_name: payload?.source_name || payload?.fileName || "upload-harian",
-      uploaded_by: payload?.uploaded_by || "admin",
-      payload_json: JSON.stringify(payload || {}),
+    const normalizedDate = normalizeDateKey(
+      payload?.date || payload?.snapshot?.date || payload?.snapshot_id || ""
+    );
+    const cleanPayload = {
+      ...(payload || {}),
+      date: normalizedDate || payload?.date || "",
+      snapshot_id: payload?.snapshot_id || normalizedDate || "",
+      snapshot: payload?.snapshot
+        ? {
+            ...payload.snapshot,
+            id: String(payload.snapshot.id || normalizedDate || ""),
+            date: normalizedDate || payload.snapshot.date || "",
+          }
+        : undefined,
     };
+
+    const body = {
+      plant: cleanPayload.plant || "Jombang",
+      source_name: cleanPayload.source_name || cleanPayload.fileName || "upload-harian",
+      uploaded_by: cleanPayload.uploaded_by || "admin",
+      date: cleanPayload.date || undefined,
+      snapshot_id: cleanPayload.snapshot_id || undefined,
+      payload_json: JSON.stringify(cleanPayload),
+    };
+
     return await safeFetch(ENDPOINTS.upload, {
       method: "POST",
       body: JSON.stringify(body),
@@ -58,53 +161,97 @@
   }
 
   async function catatHapusCloud(dateStr) {
-    if (!dateStr) return { ok: false };
-    // Best-effort DELETE if Worker supports it; safely ignored if 404/405
-    return await safeFetch(`${ENDPOINTS.upload}?date=${encodeURIComponent(dateStr)}`, {
+    const key = normalizeDateKey(dateStr);
+    if (!key) return { ok: false };
+    return await safeFetch(`${ENDPOINTS.upload}?date=${encodeURIComponent(key)}`, {
       method: "DELETE",
     });
   }
 
-  async function terapkanSnapshotCloudKeLokalDetail(putSnapshotFn, deletedSet) {
-    const rows = await muatUploadCloud();
+  async function terapkanSnapshotCloudKeLokalDetail(putSnapshotFn, deletedSet, options = {}) {
+    const rows = await muatUploadCloud({ bustCache: true });
     if (!Array.isArray(rows) || !rows.length || typeof putSnapshotFn !== "function") {
-      return { applied: 0, skippedInvalid: 0, totalRows: Array.isArray(rows) ? rows.length : 0 };
+      const report = {
+        applied: 0,
+        skippedInvalid: 0,
+        blockedByDeleted: 0,
+        deduped: 0,
+        totalRows: Array.isArray(rows) ? rows.length : 0,
+        appliedDates: [],
+      };
+      window.__SCM_LAST_SYNC_REPORT__ = report;
+      return report;
     }
 
+    const ignoreDeleted = Boolean(options && (options.ignoreDeleted || options.force));
     const deleted = deletedSet instanceof Set ? deletedSet : new Set();
 
-    // Urutkan dari terlama ke terbaru agar snapshot terbaru menang saat di-put
-    const ordered = [...rows].sort((a, b) =>
-      String(a?.created_at || "").localeCompare(String(b?.created_at || ""))
-    );
-
-    let applied = 0;
+    // Kelompokkan per tanggal/id dan ambil entri paling baru agar duplikat tidak menumpuk
+    const latestByKey = new Map();
     let skippedInvalid = 0;
-    for (const row of ordered) {
-      let parsed = null;
-      try {
-        parsed = typeof row?.payload_json === "string"
-          ? JSON.parse(row.payload_json)
-          : row?.payload_json;
-      } catch (_) {
-        parsed = null;
-      }
+    let deduped = 0;
 
-      const snap = parsed && parsed.snapshot ? parsed.snapshot : null;
-      if (!snap || !snap.date || !snap.data) {
+    for (const row of rows) {
+      const snap = extractSnapshot(row);
+      if (!snap) {
         skippedInvalid += 1;
         continue;
       }
-      if (deleted.has(String(snap.id || snap.date))) continue;
+      const key = normalizeDateKey(snap.date || snap.id);
+      const ts = getRowTimestamp(row, snap);
+      const prev = latestByKey.get(key);
 
-      await putSnapshotFn(snap);
-      applied += 1;
+      if (!prev) {
+        latestByKey.set(key, { key, snap, ts, row });
+      } else {
+        deduped += 1;
+        if (ts >= prev.ts) {
+          latestByKey.set(key, { key, snap, ts, row });
+        }
+      }
     }
-    return { applied, skippedInvalid, totalRows: rows.length };
+
+    const ordered = Array.from(latestByKey.values()).sort((a, b) =>
+      a.key.localeCompare(b.key)
+    );
+
+    let applied = 0;
+    let blockedByDeleted = 0;
+    const appliedDates = [];
+
+    for (const item of ordered) {
+      const idKey = String(item.snap.id || item.key);
+      const isBlocked =
+        !ignoreDeleted && (deleted.has(item.key) || deleted.has(idKey));
+
+      if (isBlocked) {
+        blockedByDeleted += 1;
+        continue;
+      }
+
+      await putSnapshotFn(item.snap);
+      applied += 1;
+      appliedDates.push(item.key);
+    }
+
+    const report = {
+      applied,
+      skippedInvalid,
+      blockedByDeleted,
+      deduped,
+      totalRows: rows.length,
+      appliedDates,
+    };
+    window.__SCM_LAST_SYNC_REPORT__ = report;
+    return report;
   }
 
-  async function terapkanSnapshotCloudKeLokal(putSnapshotFn, deletedSet) {
-    const detail = await terapkanSnapshotCloudKeLokalDetail(putSnapshotFn, deletedSet);
+  async function terapkanSnapshotCloudKeLokal(putSnapshotFn, deletedSet, options = {}) {
+    const detail = await terapkanSnapshotCloudKeLokalDetail(
+      putSnapshotFn,
+      deletedSet,
+      options
+    );
     return detail.applied;
   }
 
@@ -118,6 +265,6 @@
   };
 
   window.addEventListener("DOMContentLoaded", () => {
-    muatUploadCloud().catch(() => {});
+    muatUploadCloud({ bustCache: true }).catch(() => {});
   });
 })();
