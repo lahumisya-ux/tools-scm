@@ -4635,6 +4635,8 @@
         <div class="card-title" style="margin-bottom:0;">DATA TERUPLOAD</div>
         <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
           <select id="processDeleteDateSelect" title="Pilih tanggal yang akan dihapus" style="padding:6px 10px; font-size:12px;"><option value="2026-12-23">2026-12-23</option><option value="2026-12-26" selected="">2026-12-26</option></select>
+          <button class="btn" id="syncCloudManualBtn" type="button">Sync Cloud</button>
+          <span class="muted" id="cloudSyncStatusBadge" style="font-size:12px;margin-left:6px;">Cloud: idle</span>
           <button class="btn danger" id="processDeleteDateBtn" type="button">Hapus Data</button>
         </div>
       </div>
@@ -5960,7 +5962,7 @@ async function handleExcelUpload(e) {
     await putSnapshot(snap);
     if (window.ScmCloudSync) {
       const uploadedFile = e?.target?.files?.[0];
-      window.ScmCloudSync.simpanUploadCloud({
+      const syncPayload = {
         plant: "Jombang",
         source_name: uploadedFile ? uploadedFile.name : `snapshot-${dateStr}.xlsx`,
         date: dateStr,
@@ -5968,7 +5970,23 @@ async function handleExcelUpload(e) {
         snapshot_id: snap.id,
         counts: { TSHIRTBAG: tRows.length, AGRI: aRows.length },
         snapshot: snap
-      }).catch(() => {});
+      };
+      window.ScmCloudSync.simpanUploadCloud(syncPayload)
+        .then(res => {
+          if (res && res.ok) {
+            updateCloudStatusUI(`Cloud OK (${dateStr})`);
+          } else {
+            const errMsg = res?.error || `HTTP ${res?.status || 0}`;
+            updateCloudStatusUI(`Cloud Gagal: ${errMsg}`, true);
+            showWarning("Sync Cloud Gagal", [
+              `Snapshot <b>${dateStr}</b> tersimpan di perangkat ini, namun gagal terkirim ke D1 (${errMsg}).`,
+              "Cek ukuran payload atau koneksi Worker lalu coba Sync Cloud lagi."
+            ]);
+          }
+        })
+        .catch(err => {
+          updateCloudStatusUI(`Cloud Gagal: ${err?.message || err}`, true);
+        });
     }
     state.snapshots = (await getAllSnapshots()).sort((a,b) => a.date.localeCompare(b.date));
     state.activeDate = dateStr;
@@ -6168,26 +6186,68 @@ document.getElementById("importJsonInput").addEventListener("change", async e =>
 
 init(true);
 
-async function syncSnapshotsFromCloudOnLoad() {
+function updateCloudStatusUI(text, isError = false) {
+  const el = document.getElementById("cloudSyncStatusBadge");
+  if (!el) return;
+  el.textContent = text;
+  el.style.color = isError ? "#ff6b6b" : "#8be9fd";
+}
+
+async function syncSnapshotsFromCloudOnLoad(showToast = false) {
   const syncApi = window.ScmCloudSync;
-  if (!syncApi || typeof syncApi.terapkanSnapshotCloudKeLokal !== "function") return;
+  if (!syncApi || typeof syncApi.terapkanSnapshotCloudKeLokal !== "function") {
+    updateCloudStatusUI("Cloud: tidak aktif", true);
+    return;
+  }
+  updateCloudStatusUI("Cloud: syncing...");
   try {
     const deletedSet = getDeletedDates();
-    const applied = await syncApi.terapkanSnapshotCloudKeLokal(putSnapshot, deletedSet);
-    if (applied > 0) {
-      const snaps = (await getAllSnapshots())
-        .filter(s => !deletedSet.has(String(s.id || s.date)))
-        .sort((a, b) => a.date.localeCompare(b.date));
-      if (snaps.length) {
-        state.snapshots = snaps;
+    const res = typeof syncApi.terapkanSnapshotCloudKeLokalDetail === "function"
+      ? await syncApi.terapkanSnapshotCloudKeLokalDetail(putSnapshot, deletedSet)
+      : { applied: await syncApi.terapkanSnapshotCloudKeLokal(putSnapshot, deletedSet), skippedInvalid: 0, totalRows: 0 };
+
+    const snaps = (await getAllSnapshots())
+      .filter(s => !deletedSet.has(String(s.id || s.date)))
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    if (snaps.length) {
+      state.snapshots = snaps;
+      if (!state.activeDate || !snaps.some(s => s.date === state.activeDate)) {
         state.activeDate = snaps[snaps.length - 1].date;
-        syncUploadDateInputs(state.activeDate);
-        renderAll();
+      } else if (res.applied > 0) {
+        state.activeDate = snaps[snaps.length - 1].date;
       }
+      syncUploadDateInputs(state.activeDate);
+      renderAll();
     }
-  } catch (_) {}
+
+    if (res.totalRows === 0) {
+      updateCloudStatusUI("Cloud: kosong");
+      if (showToast) notify("Cloud D1 kosong (0 upload)");
+    } else if (res.applied > 0) {
+      updateCloudStatusUI(`Cloud: ${res.applied} snap synced`);
+      if (showToast) notify(`Berhasil sync ${res.applied} snapshot dari Cloud`);
+    } else if (res.skippedInvalid > 0) {
+      updateCloudStatusUI("Cloud: metadata saja (no snapshot)", true);
+      if (showToast) showWarning("Snapshot Cloud Belum Lengkap", [
+        "Data di D1 terdeteksi, namun tidak ada objek <b>snapshot</b> penuh di dalamnya.",
+        "Upload ulang file Excel dari laptop agar snapshot penuh terkirim ke D1."
+      ]);
+    } else {
+      updateCloudStatusUI("Cloud: up to date");
+      if (showToast) notify("Data lokal sudah sinkron dengan Cloud");
+    }
+  } catch (err) {
+    updateCloudStatusUI(`Cloud: error (${err?.message || err})`, true);
+    if (showToast) showWarning("Gagal Sync Cloud", [String(err?.message || err)]);
+  }
+}
+
+const _syncBtn = document.getElementById("syncCloudManualBtn");
+if (_syncBtn) {
+  _syncBtn.addEventListener("click", () => syncSnapshotsFromCloudOnLoad(true));
 }
 </script>
-<script src="./cloud-sync.js" onload="syncSnapshotsFromCloudOnLoad()"></script>
+<script src="./cloud-sync.js" onload="syncSnapshotsFromCloudOnLoad(false)"></script>
 
 </body></html>
