@@ -1,0 +1,11 @@
+name = "toolsscm"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "."
+
+[[d1_databases]]
+binding = "DB_SCM"
+database_name = "tools_scm_db"
+database_id = "692e5abf-e6b0-4ff2-8e68-da0006482cc1"
