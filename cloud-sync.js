@@ -57,11 +57,21 @@
     });
   }
 
-  async function terapkanSnapshotCloudKeLokal(putSnapshotFn) {
+  async function catatHapusCloud(dateStr) {
+    if (!dateStr) return { ok: false };
+    // Best-effort DELETE if Worker supports it; safely ignored if 404/405
+    return await safeFetch(`${ENDPOINTS.upload}?date=${encodeURIComponent(dateStr)}`, {
+      method: "DELETE",
+    });
+  }
+
+  async function terapkanSnapshotCloudKeLokal(putSnapshotFn, deletedSet) {
     const rows = await muatUploadCloud();
     if (!Array.isArray(rows) || !rows.length || typeof putSnapshotFn !== "function") {
       return 0;
     }
+
+    const deleted = deletedSet instanceof Set ? deletedSet : new Set();
 
     // Urutkan dari terlama ke terbaru agar snapshot terbaru menang saat di-put
     const ordered = [...rows].sort((a, b) =>
@@ -81,6 +91,7 @@
 
       const snap = parsed && parsed.snapshot ? parsed.snapshot : null;
       if (!snap || !snap.date || !snap.data) continue;
+      if (deleted.has(String(snap.id || snap.date))) continue;
 
       await putSnapshotFn(snap);
       applied += 1;
@@ -92,6 +103,7 @@
     baseUrl: WORKER_BASE,
     muatUploadCloud,
     simpanUploadCloud,
+    catatHapusCloud,
     terapkanSnapshotCloudKeLokal,
   };
 
