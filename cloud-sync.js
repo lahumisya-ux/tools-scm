@@ -57,10 +57,42 @@
     });
   }
 
+  async function terapkanSnapshotCloudKeLokal(putSnapshotFn) {
+    const rows = await muatUploadCloud();
+    if (!Array.isArray(rows) || !rows.length || typeof putSnapshotFn !== "function") {
+      return 0;
+    }
+
+    // Urutkan dari terlama ke terbaru agar snapshot terbaru menang saat di-put
+    const ordered = [...rows].sort((a, b) =>
+      String(a?.created_at || "").localeCompare(String(b?.created_at || ""))
+    );
+
+    let applied = 0;
+    for (const row of ordered) {
+      let parsed = null;
+      try {
+        parsed = typeof row?.payload_json === "string"
+          ? JSON.parse(row.payload_json)
+          : row?.payload_json;
+      } catch (_) {
+        parsed = null;
+      }
+
+      const snap = parsed && parsed.snapshot ? parsed.snapshot : null;
+      if (!snap || !snap.date || !snap.data) continue;
+
+      await putSnapshotFn(snap);
+      applied += 1;
+    }
+    return applied;
+  }
+
   window.ScmCloudSync = {
     baseUrl: WORKER_BASE,
     muatUploadCloud,
     simpanUploadCloud,
+    terapkanSnapshotCloudKeLokal,
   };
 
   window.addEventListener("DOMContentLoaded", () => {
