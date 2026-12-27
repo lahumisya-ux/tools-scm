@@ -5390,6 +5390,9 @@ function populateSkuFilters() {
 async function removeUploadedDate(target) {
   if (!target) return;
   await deleteSnapshot(target);
+  if (window.ScmCloudSync && typeof window.ScmCloudSync.catatHapusCloud === "function") {
+    window.ScmCloudSync.catatHapusCloud(target).catch(() => {});
+  }
   state.snapshots = (await getAllSnapshots()).sort((a,b) => a.date.localeCompare(b.date));
   if (!state.snapshots.length) {
     state.activeDate = "";
@@ -6169,11 +6172,11 @@ async function syncSnapshotsFromCloudOnLoad() {
   const syncApi = window.ScmCloudSync;
   if (!syncApi || typeof syncApi.terapkanSnapshotCloudKeLokal !== "function") return;
   try {
-    const applied = await syncApi.terapkanSnapshotCloudKeLokal(putSnapshot);
+    const deletedSet = getDeletedDates();
+    const applied = await syncApi.terapkanSnapshotCloudKeLokal(putSnapshot, deletedSet);
     if (applied > 0) {
-      const deletedSet = getDeletedDates();
       const snaps = (await getAllSnapshots())
-        .filter(s => !deletedSet.has(s.date))
+        .filter(s => !deletedSet.has(String(s.id || s.date)))
         .sort((a, b) => a.date.localeCompare(b.date));
       if (snaps.length) {
         state.snapshots = snaps;
