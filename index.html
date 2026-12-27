@@ -5955,6 +5955,17 @@ async function handleExcelUpload(e) {
     if (prevYear !== nextYear) warnings.push(`Pergantian tahun terdeteksi (${prevYear} → ${nextYear}): akumulasi YTD otomatis di-reset.`);
     const snap = { id: dateStr, date: dateStr, year: Number(nextYear), data: { TSHIRTBAG: tRows, AGRI: aRows } };
     await putSnapshot(snap);
+    if (window.ScmCloudSync) {
+      const uploadedFile = e?.target?.files?.[0];
+      window.ScmCloudSync.simpanUploadCloud({
+        plant: "Jombang",
+        source_name: uploadedFile ? uploadedFile.name : `snapshot-${dateStr}.xlsx`,
+        date: dateStr,
+        uploaded_by: "admin",
+        snapshot_id: snap.id,
+        counts: { TSHIRTBAG: tRows.length, AGRI: aRows.length }
+      }).catch(() => {});
+    }
     state.snapshots = (await getAllSnapshots()).sort((a,b) => a.date.localeCompare(b.date));
     state.activeDate = dateStr;
     renderAll();
