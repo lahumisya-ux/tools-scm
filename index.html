@@ -6202,9 +6202,10 @@ async function syncSnapshotsFromCloudOnLoad(showToast = false) {
   updateCloudStatusUI("Cloud: syncing...");
   try {
     const deletedSet = getDeletedDates();
+    const syncOpts = { force: Boolean(showToast), ignoreDeleted: Boolean(showToast) };
     const res = typeof syncApi.terapkanSnapshotCloudKeLokalDetail === "function"
-      ? await syncApi.terapkanSnapshotCloudKeLokalDetail(putSnapshot, deletedSet)
-      : { applied: await syncApi.terapkanSnapshotCloudKeLokal(putSnapshot, deletedSet), skippedInvalid: 0, totalRows: 0 };
+      ? await syncApi.terapkanSnapshotCloudKeLokalDetail(putSnapshot, deletedSet, syncOpts)
+      : { applied: await syncApi.terapkanSnapshotCloudKeLokal(putSnapshot, deletedSet, syncOpts), skippedInvalid: 0, totalRows: 0, blockedByDeleted: 0 };
 
     const snaps = (await getAllSnapshots())
       .filter(s => !deletedSet.has(String(s.id || s.date)))
@@ -6227,6 +6228,8 @@ async function syncSnapshotsFromCloudOnLoad(showToast = false) {
     } else if (res.applied > 0) {
       updateCloudStatusUI(`Cloud: ${res.applied} snap synced`);
       if (showToast) notify(`Berhasil sync ${res.applied} snapshot dari Cloud`);
+    } else if ((res.blockedByDeleted || 0) > 0 && !showToast) {
+      updateCloudStatusUI(`Cloud: ${res.blockedByDeleted} diblokir hapus lokal`, true);
     } else if (res.skippedInvalid > 0) {
       updateCloudStatusUI("Cloud: metadata saja (no snapshot)", true);
       if (showToast) showWarning("Snapshot Cloud Belum Lengkap", [
