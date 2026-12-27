@@ -178,6 +178,7 @@
         deduped: 0,
         totalRows: Array.isArray(rows) ? rows.length : 0,
         appliedDates: [],
+        cloudDates: [],
       };
       window.__SCM_LAST_SYNC_REPORT__ = report;
       return report;
@@ -186,7 +187,6 @@
     const ignoreDeleted = Boolean(options && (options.ignoreDeleted || options.force));
     const deleted = deletedSet instanceof Set ? deletedSet : new Set();
 
-    // Kelompokkan per tanggal/id dan ambil entri paling baru agar duplikat tidak menumpuk
     const latestByKey = new Map();
     let skippedInvalid = 0;
     let deduped = 0;
@@ -214,6 +214,7 @@
     const ordered = Array.from(latestByKey.values()).sort((a, b) =>
       a.key.localeCompare(b.key)
     );
+    const cloudDates = ordered.map(item => item.key);
 
     let applied = 0;
     let blockedByDeleted = 0;
@@ -241,6 +242,7 @@
       deduped,
       totalRows: rows.length,
       appliedDates,
+      cloudDates,
     };
     window.__SCM_LAST_SYNC_REPORT__ = report;
     return report;
