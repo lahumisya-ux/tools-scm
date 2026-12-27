@@ -116,6 +116,7 @@
     const res = await safeFetch(`${ENDPOINTS.list}${bust}`, { method: "GET" });
     if (!res.ok || !res.data) {
       window.__SCM_CLOUD_LAST_ERROR__ = res.error || `HTTP ${res.status}`;
+      window.__SCM_CLOUD_FETCH_OK__ = false;
       return [];
     }
     const rows = Array.isArray(res.data.data)
@@ -125,6 +126,7 @@
       : [];
     window.__SCM_CLOUD_UPLOADS__ = rows;
     window.__SCM_CLOUD_LAST_ERROR__ = null;
+    window.__SCM_CLOUD_FETCH_OK__ = true;
     return rows;
   }
 
@@ -179,6 +181,7 @@
         totalRows: Array.isArray(rows) ? rows.length : 0,
         appliedDates: [],
         cloudDates: [],
+        fetchOk: Boolean(window.__SCM_CLOUD_FETCH_OK__),
       };
       window.__SCM_LAST_SYNC_REPORT__ = report;
       return report;
@@ -243,6 +246,7 @@
       totalRows: rows.length,
       appliedDates,
       cloudDates,
+      fetchOk: Boolean(window.__SCM_CLOUD_FETCH_OK__),
     };
     window.__SCM_LAST_SYNC_REPORT__ = report;
     return report;
