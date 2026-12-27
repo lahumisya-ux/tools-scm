@@ -6220,8 +6220,9 @@ async function syncSnapshotsFromCloudOnLoad(showToast = false) {
     // Rekonsiliasi penghapusan: jika Cloud merespons valid (totalRows > 0 & skippedInvalid === 0),
     // hapus snapshot lokal yang sudah tidak ada di Cloud agar antar perangkat sama persis.
     let prunedCount = 0;
-    const cloudDates = Array.isArray(res.cloudDates) ? new Set(res.cloudDates.map(String)) : null;
-    const canPrune = Boolean(cloudDates) && (res.totalRows > 0) && ((res.skippedInvalid || 0) === 0);
+    const fetchOk = res.fetchOk !== false && window.__SCM_CLOUD_FETCH_OK__ !== false;
+    const cloudDates = Array.isArray(res.cloudDates) ? new Set(res.cloudDates.map(String)) : new Set();
+    const canPrune = fetchOk && ((res.skippedInvalid || 0) === 0);
 
     if (canPrune) {
       const existingLocal = await getAllSnapshots();
@@ -6229,15 +6230,36 @@ async function syncSnapshotsFromCloudOnLoad(showToast = false) {
         const key = String(s.id || s.date || "");
         const dateKey = String(s.date || "");
         if (!cloudDates.has(key) && !cloudDates.has(dateKey)) {
-          await deleteSnapshot(dateKey || key);
+          // Delete directly from memory + IDB without re-polluting deletedSet if cloud truly removed it
+          memorySnapshots = memorySnapshots.filter(x => x.id !== dateKey && x.date !== dateKey && x.id !== key);
+          try {
+            const db = await openDB();
+            await new Promise((resolve, reject) => {
+              const tx = db.transaction(STORE, "readwrite");
+              const store = tx.objectStore(STORE);
+              if (dateKey) store.delete(dateKey);
+              if (key && key !== dateKey) store.delete(key);
+              const req = store.openCursor();
+              req.onsuccess = () => {
+                const cur = req.result;
+                if (!cur) return;
+                const val = cur.value || {};
+                if (String(val.id) === key || String(val.date) === dateKey || String(val.date) === key) {
+                  cur.delete();
+                }
+                cur.continue();
+              };
+              tx.oncomplete = () => resolve();
+              tx.onerror = () => reject(tx.error);
+            });
+          } catch (_) {}
           prunedCount += 1;
         }
       }
-      if (prunedCount > 0 && typeof saveDeletedDates === "function") {
-        const nextDeleted = new Set(
-          Array.from(deletedSet).filter(d => cloudDates.has(String(d)))
-        );
-        saveDeletedDates(nextDeleted);
+      if (typeof removeDeletedDate === "function") {
+        for (const d of Array.from(deletedSet)) {
+          if (!cloudDates.has(String(d))) removeDeletedDate(d);
+        }
       }
     }
 
@@ -6263,8 +6285,13 @@ async function syncSnapshotsFromCloudOnLoad(showToast = false) {
     renderAll();
 
     if (res.totalRows === 0) {
-      updateCloudStatusUI("Cloud: kosong");
-      if (showToast) notify("Cloud D1 kosong (0 upload)");
+      if (!fetchOk) {
+        updateCloudStatusUI("Cloud: gagal ambil data", true);
+        if (showToast) notify("Gagal mengambil data Cloud D1");
+      } else {
+        updateCloudStatusUI(prunedCount > 0 ? `Cloud: kosong (${prunedCount} dihapus)` : "Cloud: kosong");
+        if (showToast) notify(prunedCount > 0 ? `Cloud kosong, ${prunedCount} data lokal dihapus` : "Cloud D1 kosong (0 upload)");
+      }
     } else if (res.applied > 0 || prunedCount > 0) {
       const parts = [];
       if (res.applied > 0) parts.push(`${res.applied} sync`);
