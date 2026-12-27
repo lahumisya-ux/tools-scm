@@ -4,12 +4,47 @@
     list: `${WORKER_BASE}/api/uploads`,
     upload: `${WORKER_BASE}/api/uploads`,
   };
+  const TOMBSTONE_KEY = "OBOV_SCM_CLOUD_TOMBSTONES_V1";
 
   function normalizeDateKey(val) {
     if (!val) return "";
     const str = String(val).trim();
     const match = str.match(/\d{4}-\d{2}-\d{2}/);
     return match ? match[0] : str;
+  }
+
+  function loadTombstones() {
+    try {
+      const raw = localStorage.getItem(TOMBSTONE_KEY);
+      const parsed = JSON.parse(raw || "{}");
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveTombstones(mapObj) {
+    try {
+      localStorage.setItem(TOMBSTONE_KEY, JSON.stringify(mapObj || {}));
+    } catch (_) {}
+  }
+
+  function recordTombstone(dateKey) {
+    const key = normalizeDateKey(dateKey);
+    if (!key) return;
+    const mapObj = loadTombstones();
+    mapObj[key] = Date.now();
+    saveTombstones(mapObj);
+  }
+
+  function clearTombstone(dateKey) {
+    const key = normalizeDateKey(dateKey);
+    if (!key) return;
+    const mapObj = loadTombstones();
+    if (Object.prototype.hasOwnProperty.call(mapObj, key)) {
+      delete mapObj[key];
+      saveTombstones(mapObj);
+    }
   }
 
   function parsePayloadJson(row) {
@@ -134,6 +169,8 @@
     const normalizedDate = normalizeDateKey(
       payload?.date || payload?.snapshot?.date || payload?.snapshot_id || ""
     );
+    if (normalizedDate) clearTombstone(normalizedDate);
+
     const cleanPayload = {
       ...(payload || {}),
       date: normalizedDate || payload?.date || "",
@@ -164,14 +201,36 @@
 
   async function catatHapusCloud(dateStr) {
     const key = normalizeDateKey(dateStr);
-    if (!key) return { ok: false };
-    return await safeFetch(`${ENDPOINTS.upload}?date=${encodeURIComponent(key)}`, {
+    if (!key) return { ok: false, status: 0 };
+    recordTombstone(key);
+
+    let res = await safeFetch(`${ENDPOINTS.upload}?date=${encodeURIComponent(key)}`, {
       method: "DELETE",
     });
+    if (res.ok) return res;
+
+    const resPath = await safeFetch(`${ENDPOINTS.upload}/${encodeURIComponent(key)}`, {
+      method: "DELETE",
+    });
+    if (resPath.ok) return resPath;
+
+    const resBody = await safeFetch(ENDPOINTS.upload, {
+      method: "DELETE",
+      body: JSON.stringify({ date: key, snapshot_id: key }),
+    });
+    if (resBody.ok) return resBody;
+
+    return {
+      ok: false,
+      status: res.status || resPath.status || resBody.status || 0,
+      workerUnsupported: true,
+      error: "Worker DELETE tidak aktif / gagal menghapus di D1",
+    };
   }
 
   async function terapkanSnapshotCloudKeLokalDetail(putSnapshotFn, deletedSet, options = {}) {
     const rows = await muatUploadCloud({ bustCache: true });
+    const fetchOk = Boolean(window.__SCM_CLOUD_FETCH_OK__);
     if (!Array.isArray(rows) || !rows.length || typeof putSnapshotFn !== "function") {
       const report = {
         applied: 0,
@@ -181,7 +240,7 @@
         totalRows: Array.isArray(rows) ? rows.length : 0,
         appliedDates: [],
         cloudDates: [],
-        fetchOk: Boolean(window.__SCM_CLOUD_FETCH_OK__),
+        fetchOk,
       };
       window.__SCM_LAST_SYNC_REPORT__ = report;
       return report;
@@ -234,6 +293,7 @@
       }
 
       await putSnapshotFn(item.snap);
+      clearTombstone(item.key);
       applied += 1;
       appliedDates.push(item.key);
     }
@@ -246,7 +306,7 @@
       totalRows: rows.length,
       appliedDates,
       cloudDates,
-      fetchOk: Boolean(window.__SCM_CLOUD_FETCH_OK__),
+      fetchOk,
     };
     window.__SCM_LAST_SYNC_REPORT__ = report;
     return report;
