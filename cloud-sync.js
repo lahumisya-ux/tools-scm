@@ -7,7 +7,7 @@
 
   async function safeFetch(url, options = {}) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
+    const timer = setTimeout(() => controller.abort(), 20000);
     try {
       const res = await fetch(url, {
         ...options,
@@ -65,10 +65,10 @@
     });
   }
 
-  async function terapkanSnapshotCloudKeLokal(putSnapshotFn, deletedSet) {
+  async function terapkanSnapshotCloudKeLokalDetail(putSnapshotFn, deletedSet) {
     const rows = await muatUploadCloud();
     if (!Array.isArray(rows) || !rows.length || typeof putSnapshotFn !== "function") {
-      return 0;
+      return { applied: 0, skippedInvalid: 0, totalRows: Array.isArray(rows) ? rows.length : 0 };
     }
 
     const deleted = deletedSet instanceof Set ? deletedSet : new Set();
@@ -79,6 +79,7 @@
     );
 
     let applied = 0;
+    let skippedInvalid = 0;
     for (const row of ordered) {
       let parsed = null;
       try {
@@ -90,13 +91,21 @@
       }
 
       const snap = parsed && parsed.snapshot ? parsed.snapshot : null;
-      if (!snap || !snap.date || !snap.data) continue;
+      if (!snap || !snap.date || !snap.data) {
+        skippedInvalid += 1;
+        continue;
+      }
       if (deleted.has(String(snap.id || snap.date))) continue;
 
       await putSnapshotFn(snap);
       applied += 1;
     }
-    return applied;
+    return { applied, skippedInvalid, totalRows: rows.length };
+  }
+
+  async function terapkanSnapshotCloudKeLokal(putSnapshotFn, deletedSet) {
+    const detail = await terapkanSnapshotCloudKeLokalDetail(putSnapshotFn, deletedSet);
+    return detail.applied;
   }
 
   window.ScmCloudSync = {
@@ -105,6 +114,7 @@
     simpanUploadCloud,
     catatHapusCloud,
     terapkanSnapshotCloudKeLokal,
+    terapkanSnapshotCloudKeLokalDetail,
   };
 
   window.addEventListener("DOMContentLoaded", () => {
