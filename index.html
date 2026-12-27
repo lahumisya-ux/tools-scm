@@ -5393,7 +5393,17 @@ async function removeUploadedDate(target) {
   if (!target) return;
   await deleteSnapshot(target);
   if (window.ScmCloudSync && typeof window.ScmCloudSync.catatHapusCloud === "function") {
-    window.ScmCloudSync.catatHapusCloud(target).catch(() => {});
+    window.ScmCloudSync.catatHapusCloud(target)
+      .then(r => {
+        if (r && r.ok) {
+          updateCloudStatusUI(`Cloud: hapus ${target}`);
+        } else {
+          updateCloudStatusUI(`Cloud: hapus lokal saja (${target})`, true);
+        }
+      })
+      .catch(() => {
+        updateCloudStatusUI(`Cloud: hapus lokal saja (${target})`, true);
+      });
   }
   state.snapshots = (await getAllSnapshots()).sort((a,b) => a.date.localeCompare(b.date));
   if (!state.snapshots.length) {
@@ -6205,29 +6215,62 @@ async function syncSnapshotsFromCloudOnLoad(showToast = false) {
     const syncOpts = { force: Boolean(showToast), ignoreDeleted: Boolean(showToast) };
     const res = typeof syncApi.terapkanSnapshotCloudKeLokalDetail === "function"
       ? await syncApi.terapkanSnapshotCloudKeLokalDetail(putSnapshot, deletedSet, syncOpts)
-      : { applied: await syncApi.terapkanSnapshotCloudKeLokal(putSnapshot, deletedSet, syncOpts), skippedInvalid: 0, totalRows: 0, blockedByDeleted: 0 };
+      : { applied: await syncApi.terapkanSnapshotCloudKeLokal(putSnapshot, deletedSet, syncOpts), skippedInvalid: 0, totalRows: 0, blockedByDeleted: 0, cloudDates: [] };
 
+    // Rekonsiliasi penghapusan: jika Cloud merespons valid (totalRows > 0 & skippedInvalid === 0),
+    // hapus snapshot lokal yang sudah tidak ada di Cloud agar antar perangkat sama persis.
+    let prunedCount = 0;
+    const cloudDates = Array.isArray(res.cloudDates) ? new Set(res.cloudDates.map(String)) : null;
+    const canPrune = Boolean(cloudDates) && (res.totalRows > 0) && ((res.skippedInvalid || 0) === 0);
+
+    if (canPrune) {
+      const existingLocal = await getAllSnapshots();
+      for (const s of existingLocal) {
+        const key = String(s.id || s.date || "");
+        const dateKey = String(s.date || "");
+        if (!cloudDates.has(key) && !cloudDates.has(dateKey)) {
+          await deleteSnapshot(dateKey || key);
+          prunedCount += 1;
+        }
+      }
+      if (prunedCount > 0 && typeof saveDeletedDates === "function") {
+        const nextDeleted = new Set(
+          Array.from(deletedSet).filter(d => cloudDates.has(String(d)))
+        );
+        saveDeletedDates(nextDeleted);
+      }
+    }
+
+    const activeDeleted = getDeletedDates();
     const snaps = (await getAllSnapshots())
-      .filter(s => !deletedSet.has(String(s.id || s.date)))
+      .filter(s => showToast || !activeDeleted.has(String(s.id || s.date)))
       .sort((a, b) => a.date.localeCompare(b.date));
 
+    state.snapshots = snaps;
     if (snaps.length) {
-      state.snapshots = snaps;
       if (!state.activeDate || !snaps.some(s => s.date === state.activeDate)) {
         state.activeDate = snaps[snaps.length - 1].date;
       } else if (res.applied > 0) {
         state.activeDate = snaps[snaps.length - 1].date;
       }
       syncUploadDateInputs(state.activeDate);
-      renderAll();
+    } else {
+      state.activeDate = "";
+      const fDate = document.getElementById("fUploadDate");
+      if (fDate) fDate.value = "";
+      syncUploadDateInputs("");
     }
+    renderAll();
 
     if (res.totalRows === 0) {
       updateCloudStatusUI("Cloud: kosong");
       if (showToast) notify("Cloud D1 kosong (0 upload)");
-    } else if (res.applied > 0) {
-      updateCloudStatusUI(`Cloud: ${res.applied} snap synced`);
-      if (showToast) notify(`Berhasil sync ${res.applied} snapshot dari Cloud`);
+    } else if (res.applied > 0 || prunedCount > 0) {
+      const parts = [];
+      if (res.applied > 0) parts.push(`${res.applied} sync`);
+      if (prunedCount > 0) parts.push(`${prunedCount} dihapus`);
+      updateCloudStatusUI(`Cloud: ${parts.join(", ")}`);
+      if (showToast) notify(`Sync selesai (${parts.join(", ")})`);
     } else if ((res.blockedByDeleted || 0) > 0 && !showToast) {
       updateCloudStatusUI(`Cloud: ${res.blockedByDeleted} diblokir hapus lokal`, true);
     } else if (res.skippedInvalid > 0) {
