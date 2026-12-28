@@ -636,7 +636,7 @@
   <!-- TAB 1: PANDUAN, SOURCE & FORMULASI -->
   <section id="tab-guide" class="hidden">
     <div class="card" style="margin-bottom:14px;">
-      <div class="card-title">Aturan Struktur Data &amp; Governance Upload (UoM: Ton = Kg / 1000)</div>
+      <div class="card-title">Aturan Struktur Data &amp; Governance Upload (UoM: Kg (langsung dari Excel, tanpa dibagi 1000))</div>
       <ul style="margin-left:18px; color:var(--text);">
         <li><b>Baris 1 sebagai Mapping:</b> Sheet <code>TSHIRTBAG</code> dan <code>AGRI</code> memakai label Baris 1 (tanpa <i>note</i>) sebagai kontrak kolom.</li>
         <li><b>Pemisahan Parser SKU:</b> <code>TSHIRTBAG</code> memakai <i>anchor</i> <code>-</code> &amp; warna setelah merek; <code>AGRI</code> dipisah agar ukuran roll/polybag tidak merusak <i>grouping</i>.</li>
@@ -678,7 +678,7 @@
       <div class="card-title">Kamus Formulasi (Sinkron dengan Sheet Formulasi)</div>
       <table>
         <thead><tr><th>Informasi / Metrik Dashboard</th><th>Data Source &amp; Formulasi Backend</th><th>Fungsi / Makna yang Dijelaskan</th></tr></thead>
-        <tbody id="formulaTableBody"><tr><td><b>Terjual vs Forecast MTD</b></td><td><code>Source: sales_23 + sales_sgp vs fcast_des (snapshot aktif, non-anomali). Formula: (sales_23 + sales_sgp) / fcast_des (Ton = Kg/1000).</code></td><td class="muted">Menunjukkan seberapa jauh penjualan bulan berjalan dibanding perkiraan (forecast) &amp; split TC vs Direct SGP.</td></tr><tr><td><b>Terjual vs Target YTD (2026)</b></td><td><code>Source: snapshot tahun aktif (sales_23, sales_sgp, plan_q1). Formula: (sales_23 + sales_sgp) / plan_q1.</code></td><td class="muted">Menunjukkan progres penjualan sepanjang tahun; otomatis reset saat ganti tahun.</td></tr><tr><td><b>SKU Terpenuhi (SO)</b></td><td><code>Source: stok_tc, stok_pabrik, outs_tc, outs_sgp per SKU valid. Formula: count(stokTotal &gt;= outsTotal) / total SKU.</code></td><td class="muted">Menunjukkan jumlah SKU yang stoknya cukup untuk menutup pesanan (SO) aktif.</td></tr><tr><td><b>Pesanan Belum Kirim (Outs SO)</b></td><td><code>Source: outs_tc + outs_sgp (atau alokasi area). Formula: sum(outs_tc) + sum(outs_sgp).</code></td><td class="muted">Menunjukkan total pesanan yang belum terkirim agar segera diprioritaskan kirim.</td></tr><tr><td><b>Kecukupan Stock &amp; Produksi</b></td><td><code>Source: stok_tc, stok_pabrik, fcast_des, real_prod, plan_prod. Formula: cover = stokTotal / fcast_des; prod% = real_prod / plan_prod.</code></td><td class="muted">Menunjukkan berapa kali lipat stok menutup forecast serta realisasi produksi vs rencana.</td></tr><tr><td><b>Rekapan Prioritas Restock SKU</b></td><td><code>Source: outs_tc + outs_sgp, stok_tc + stok_pabrik, avg_rel, sales_23 + sales_sgp, fcast_des. Selisih = outsTotal - stokTotal. Tanda (+) = stok kurang dari SO (wajib segera distok). Tanda (-) = stok masih lebih dari SO (aman / sisa buffer). Diurutkan dari skor urgensi tertinggi (SO kurang + histori jualan/forecast).</code></td><td class="muted">Membantu tim produksi &amp; PPIC memilih SKU paling mendesak dibuatkan/distok ulang beserta alasan singkatnya.</td></tr><tr><td><b>Rekapan Jualan Tertinggal (Sales)</b></td><td><code>Source: fcast_des vs sales_23 + sales_sgp. Formula: gap = fcast - sales; gap% = gap / fcast (DESC).</code></td><td class="muted">Menunjukkan SKU yang penjualannya paling jauh di bawah forecast MTD.</td></tr><tr><td><b>Pencapaian per Area &amp; Kontributor Product Per-Area</b></td><td><code>Source: areas[AREA].sales &amp; areas[AREA].fcast. Formula: pct = sales / fcast; porsi = sales_area / total_sales_sku.</code></td><td class="muted">Menunjukkan performa tiap area dan kontribusi penjualan per produk.</td></tr><tr><td><b>Audit Anomali (Excluded)</b></td><td><code>Source: baris merged TSHIRTBAG/AGRI. Rule: classifyAnomaly() (SKU_KOSONG, FORMAT_ANGKA_SAJA, SUBTOTAL_MARKER).</code></td><td class="muted">Memisahkan baris kotor/header agar tidak mengacaukan angka utama.</td></tr></tbody>
+        <tbody id="formulaTableBody"><tr><td><b>Terjual vs Forecast MTD</b></td><td><code>Source: sales_23 + sales_sgp vs fcast_des (snapshot aktif, non-anomali). Formula: (sales_23 + sales_sgp) / fcast_des (satuan Kg langsung dari Excel, tanpa dibagi 1000).</code></td><td class="muted">Menunjukkan seberapa jauh penjualan bulan berjalan dibanding perkiraan (forecast) &amp; split TC vs Direct SGP.</td></tr><tr><td><b>Terjual vs Target YTD (2026)</b></td><td><code>Source: snapshot tahun aktif (sales_23, sales_sgp, plan_q1). Formula: (sales_23 + sales_sgp) / plan_q1.</code></td><td class="muted">Menunjukkan progres penjualan sepanjang tahun; otomatis reset saat ganti tahun.</td></tr><tr><td><b>SKU Terpenuhi (SO)</b></td><td><code>Source: stok_tc, stok_pabrik, outs_tc, outs_sgp per SKU valid. Formula: count(stokTotal &gt;= outsTotal) / total SKU.</code></td><td class="muted">Menunjukkan jumlah SKU yang stoknya cukup untuk menutup pesanan (SO) aktif.</td></tr><tr><td><b>Pesanan Belum Kirim (Outs SO)</b></td><td><code>Source: outs_tc + outs_sgp (atau alokasi area). Formula: sum(outs_tc) + sum(outs_sgp).</code></td><td class="muted">Menunjukkan total pesanan yang belum terkirim agar segera diprioritaskan kirim.</td></tr><tr><td><b>Kecukupan Stock &amp; Produksi</b></td><td><code>Source: stok_tc, stok_pabrik, fcast_des, real_prod, plan_prod. Formula: cover = stokTotal / fcast_des; prod% = real_prod / plan_prod.</code></td><td class="muted">Menunjukkan berapa kali lipat stok menutup forecast serta realisasi produksi vs rencana.</td></tr><tr><td><b>Rekapan Prioritas Restock SKU</b></td><td><code>Source: outs_tc + outs_sgp, stok_tc + stok_pabrik, avg_rel, sales_23 + sales_sgp, fcast_des. Selisih = outsTotal - stokTotal. Tanda (+) = stok kurang dari SO (wajib segera distok). Tanda (-) = stok masih lebih dari SO (aman / sisa buffer). Diurutkan dari skor urgensi tertinggi (SO kurang + histori jualan/forecast).</code></td><td class="muted">Membantu tim produksi &amp; PPIC memilih SKU paling mendesak dibuatkan/distok ulang beserta alasan singkatnya.</td></tr><tr><td><b>Rekapan Jualan Tertinggal (Sales)</b></td><td><code>Source: fcast_des vs sales_23 + sales_sgp. Formula: gap = fcast - sales; gap% = gap / fcast (DESC).</code></td><td class="muted">Menunjukkan SKU yang penjualannya paling jauh di bawah forecast MTD.</td></tr><tr><td><b>Pencapaian per Area &amp; Kontributor Product Per-Area</b></td><td><code>Source: areas[AREA].sales &amp; areas[AREA].fcast. Formula: pct = sales / fcast; porsi = sales_area / total_sales_sku.</code></td><td class="muted">Menunjukkan performa tiap area dan kontribusi penjualan per produk.</td></tr><tr><td><b>Audit Anomali (Excluded)</b></td><td><code>Source: baris merged TSHIRTBAG/AGRI. Rule: classifyAnomaly() (SKU_KOSONG, FORMAT_ANGKA_SAJA, SUBTOTAL_MARKER).</code></td><td class="muted">Memisahkan baris kotor/header agar tidak mengacaukan angka utama.</td></tr></tbody>
       </table>
     </div>
   </section>
@@ -4734,7 +4734,7 @@ const AREA_COLORS = {
 };
 
 const FORMULAS = [
-  ["Terjual vs Forecast MTD", "Source: sales_23 + sales_sgp vs fcast_des (snapshot aktif, non-anomali). Formula: (sales_23 + sales_sgp) / fcast_des (Ton = Kg/1000).", "Menunjukkan seberapa jauh penjualan bulan berjalan dibanding perkiraan (forecast) & split TC vs Direct SGP."],
+  ["Terjual vs Forecast MTD", "Source: sales_23 + sales_sgp vs fcast_des (snapshot aktif, non-anomali). Formula: (sales_23 + sales_sgp) / fcast_des (satuan Kg langsung dari Excel, tanpa dibagi 1000).", "Menunjukkan seberapa jauh penjualan bulan berjalan dibanding perkiraan (forecast) & split TC vs Direct SGP."],
   ["Terjual vs Target YTD (2026)", "Source: snapshot tahun aktif (sales_23, sales_sgp, plan_q1). Formula: (sales_23 + sales_sgp) / plan_q1.", "Menunjukkan progres penjualan sepanjang tahun; otomatis reset saat ganti tahun."],
   ["SKU Terpenuhi (SO)", "Source: stok_tc, stok_pabrik, outs_tc, outs_sgp per SKU valid. Formula: count(stokTotal >= outsTotal) / total SKU.", "Menunjukkan jumlah SKU yang stoknya cukup untuk menutup pesanan (SO) aktif."],
   ["Pesanan Belum Kirim (Outs SO)", "Source: outs_tc + outs_sgp (atau alokasi area). Formula: sum(outs_tc) + sum(outs_sgp).", "Menunjukkan total pesanan yang belum terkirim agar segera diprioritaskan kirim."],
@@ -5013,12 +5013,25 @@ function fmt1(n) {
   if (!isFinite(n)) return "-";
   return ceil1(n).toFixed(1);
 }
-function fmtTon(n) {
+function fmtKg(n) {
   if (!isFinite(n)) return "-";
-  const ton = n / 1000;
-  return fmt1(ton) + " Ton";
+  const absVal = Math.abs(n);
+  const sign = n < 0 ? "-" : "";
+  if (absVal >= 1000000) {
+    // Jutaan Kg -> tampilkan dalam ribuan (Kg / 1000) dengan satuan "Rb Kg"
+    const rb = ceil1(absVal / 1000);
+    return sign + rb.toFixed(1) + " Rb Kg";
+  }
+  if (absVal >= 1000) {
+    // Ribuan Kg -> tampilkan ribuan dengan pemisah ribuan
+    const val = ceil1(absVal);
+    return sign + val.toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " Kg";
+  }
+  // Puluhan atau ratusan Kg -> tampilkan apa adanya
+  const val = ceil1(absVal);
+  return sign + val.toFixed(1) + " Kg";
 }
-function fmtKg(n) { return fmtTon(n); }
+function fmtTon(n) { return fmtKg(n); }
 function fmtPct(n) {
   if (n === null || !isFinite(n)) return "-";
   return fmt1(n * 100) + "%";
@@ -5631,7 +5644,7 @@ const isMobileViewport = () => window.matchMedia("(max-width: 768px)").matches;
     };
   }).sort((a,b) => b.urgencyScore - a.urgencyScore || b.kurang - a.kurang);
   const isNarrow = window.matchMedia("(max-width: 640px)").matches;
-  const fmtCompact = v => isNarrow ? fmtKg(v).replace(" Ton", "T") : fmtKg(v);
+  const fmtCompact = v => isNarrow ? fmtKg(v).replace(" Rb Kg", "RbKg").replace(" Kg", "Kg") : fmtKg(v);
   document.getElementById("tblShortfall").innerHTML = isClearedEmpty
     ? ""
     : (shortfallList.map((r, i) => {
