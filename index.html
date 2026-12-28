@@ -600,6 +600,26 @@
   }
 
 
+  
+  /* Anti-glare & screenshot refinements */
+  .filters label, .filters input, .filters select, .filters .muted, .filters span,
+  .badge, .b-ok, .b-warn, .b-crit,
+  #areaList .area-item b, #areaList .area-item strong, #areaList .area-item span {
+    font-weight: 400 !important;
+  }
+  .row-3 {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 13px;
+    align-items: start;
+  }
+  @media (max-width: 960px) {
+    .row-3 { grid-template-columns: 1fr; }
+  }
+  #areaDetailSlot {
+    min-height: 220px;
+  }
+
   /* KPI non-bold anti-glare */
   .kpi-val, .kpi-val *, .kpi-sub, .kpi-sub * { font-weight: 400 !important; }
 </style>
@@ -854,12 +874,11 @@
     </div>
         <div id="areaSkuDrawer" class="drawer hidden"></div>
       </div>
-      <div class="card">
-        <div class="card-title">SKU SO Terpenuhi vs Belum</div>
-        <div style="height:230px; position:relative;">
-          <canvas id="soPieChart" style="box-sizing: border-box; display: block; height: 230px; width: 616px;" width="616" height="230"></canvas>
+      <div class="card" id="areaDetailCard">
+        <div class="card-title" id="areaDetailTitle">Detail SKU per Area (Klik Area)</div>
+        <div id="areaDetailSlot" class="muted" style="font-size:12px; padding:12px 4px;">
+          Klik salah satu area (mis. JEMBER) di sebelah kiri untuk menampilkan detail SKU di area ini.
         </div>
-        <div id="soPieCaption" class="muted" style="font-size:11px; text-align:center; margin-top:6px;">94 terpenuhi (96.0%) • 4 belum</div>
       </div>
     </div>
   </section>
@@ -6335,5 +6354,98 @@ if (_syncBtn) {
 }
 </script>
 <script src="./cloud-sync.js" onload="syncSnapshotsFromCloudOnLoad(false)"></script>
+
+
+<script>
+(function(){
+  function getEl(id){ return document.getElementById(id); }
+  function findSelect(kind){
+    const sels = Array.from(document.querySelectorAll("select"));
+    for (const s of sels){
+      const id = (s.id || "").toLowerCase();
+      const txt = (s.options?.[0]?.text || "").toLowerCase();
+      if (kind === "sku1" && (id.includes("sku1") || txt.includes("sku-1"))) return s;
+      if (kind === "sku2" && (id.includes("sku2") || txt.includes("sku-2"))) return s;
+      if (kind === "sku3" && (id.includes("sku3") || txt.includes("sku-3"))) return s;
+    }
+    return null;
+  }
+  function findSearchInput(){
+    const inputs = Array.from(document.querySelectorAll("input[type='search'], input[type='text']"));
+    for (const inp of inputs){
+      const ph = (inp.placeholder || "").toLowerCase();
+      const id = (inp.id || "").toLowerCase();
+      if (id.includes("search") || id === "q" || ph.includes("cari") || ph.includes("produk") || ph.includes("merek")) return inp;
+    }
+    return null;
+  }
+  function cascadeFromSearch(){
+    const inp = findSearchInput();
+    if (!inp) return;
+    const q = (inp.value || "").trim().toLowerCase();
+    const s3 = findSelect("sku3");
+    const s2 = findSelect("sku2");
+    const s1 = findSelect("sku1");
+    if (!q || !s3) return;
+
+    // Pick first matching option in SKU-3 (skip ALL)
+    const opts3 = Array.from(s3.options || []);
+    const match3 = opts3.find(o => o.value && !/all/i.test(o.value) && o.text.toLowerCase().includes(q));
+    if (match3 && s3.value !== match3.value){
+      s3.value = match3.value;
+      s3.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    // Sync SKU-2 and SKU-1 if they have matching prefix/value or non-ALL option
+    if (s2 && (!s2.value || /all/i.test(s2.value))){
+      const opts2 = Array.from(s2.options || []);
+      const match2 = opts2.find(o => o.value && !/all/i.test(o.value) && (o.text.toLowerCase().includes(q) || (match3 && match3.text.toLowerCase().includes(o.text.toLowerCase().split(" ")[0]))));
+      if (match2){
+        s2.value = match2.value;
+        s2.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    }
+    if (s1 && (!s1.value || /all/i.test(s1.value))){
+      const opts1 = Array.from(s1.options || []);
+      const match1 = opts1.find(o => o.value && !/all/i.test(o.value) && (o.text.toLowerCase().includes(q) || (s2 && s2.selectedOptions[0] && s2.selectedOptions[0].text.toLowerCase().includes(o.text.toLowerCase().split(" ")[0]))));
+      if (match1){
+        s1.value = match1.value;
+        s1.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    }
+  }
+  function mirrorAreaDrawer(){
+    const drawer = getEl("areaDrawer");
+    const slot = getEl("areaDetailSlot");
+    const title = getEl("areaDetailTitle");
+    if (!drawer || !slot) return;
+    const htmlDrawer = (drawer.innerHTML || "").trim();
+    if (htmlDrawer){
+      slot.classList.remove("muted");
+      slot.innerHTML = htmlDrawer;
+      const b = slot.querySelector("b");
+      if (b && title){
+        title.textContent = b.textContent.trim();
+        b.remove();
+      }
+    }
+  }
+  document.addEventListener("click", function(e){
+    const item = e.target.closest && e.target.closest("#areaList .area-item, [data-area]");
+    if (item){
+      setTimeout(mirrorAreaDrawer, 60);
+      setTimeout(mirrorAreaDrawer, 220);
+    }
+  }, true);
+  document.addEventListener("input", function(e){
+    const inp = findSearchInput();
+    if (inp && e.target === inp){
+      cascadeFromSearch();
+    }
+  }, true);
+  window.addEventListener("DOMContentLoaded", function(){
+    setTimeout(mirrorAreaDrawer, 300);
+  });
+})();
+</script>
 
 </body></html>
