@@ -1,6 +1,6 @@
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
 };
 
@@ -22,6 +22,12 @@ function createUploadId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function extractDateKey(value) {
+  if (!value) return "";
+  const match = String(value).trim().match(/\d{4}-\d{2}-\d{2}/);
+  return match ? match[0] : "";
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -38,12 +44,12 @@ export default {
       );
     }
 
-    if (url.pathname === "/api/uploads") {
+    if (url.pathname === "/api/uploads" || url.pathname.startsWith("/api/uploads/")) {
       if (!env.DB_SCM) {
         return jsonResponse({ ok: false, error: "DB_SCM binding missing" }, 500);
       }
 
-      if (request.method === "GET") {
+      if (request.method === "GET" && url.pathname === "/api/uploads") {
         const plant = url.searchParams.get("plant");
         const rawLimit = Number(url.searchParams.get("limit") || 20);
         const limit = Number.isFinite(rawLimit)
@@ -64,7 +70,7 @@ export default {
         });
       }
 
-      if (request.method === "POST") {
+      if (request.method === "POST" && url.pathname === "/api/uploads") {
         let body;
         try {
           body = await request.json();
@@ -94,6 +100,82 @@ export default {
         return jsonResponse(
           { ok: true, id, plant, source_name: sourceName },
           201,
+          { "Cache-Control": "no-store" }
+        );
+      }
+
+      if (request.method === "DELETE") {
+        const pathPart = url.pathname.startsWith("/api/uploads/")
+          ? decodeURIComponent(url.pathname.slice("/api/uploads/".length)).trim()
+          : "";
+
+        let body = null;
+        try {
+          const raw = await request.text();
+          if (raw) body = JSON.parse(raw);
+        } catch {
+          body = null;
+        }
+
+        const queryDate = url.searchParams.get("date");
+        const bodyDate = body?.date || body?.snapshot_id || "";
+        const targetDate =
+          extractDateKey(queryDate) ||
+          extractDateKey(pathPart) ||
+          extractDateKey(bodyDate);
+
+        const targetId = String(
+          url.searchParams.get("id") ||
+            body?.id ||
+            (!targetDate ? pathPart : "") ||
+            ""
+        ).trim();
+
+        if (!targetDate && !targetId) {
+          return jsonResponse(
+            { ok: false, error: "date (YYYY-MM-DD) or id is required" },
+            400,
+            { "Cache-Control": "no-store" }
+          );
+        }
+
+        let result;
+        if (targetDate && targetId) {
+          result = await env.DB_SCM.prepare(
+            `DELETE FROM uploads
+             WHERE id = ?1
+                OR json_extract(payload_json, '$.date') = ?2
+                OR json_extract(payload_json, '$.snapshot_id') = ?2
+                OR json_extract(payload_json, '$.snapshot.date') = ?2
+                OR json_extract(payload_json, '$.snapshot.id') = ?2`
+          )
+            .bind(targetId, targetDate)
+            .run();
+        } else if (targetDate) {
+          result = await env.DB_SCM.prepare(
+            `DELETE FROM uploads
+             WHERE id = ?1
+                OR json_extract(payload_json, '$.date') = ?1
+                OR json_extract(payload_json, '$.snapshot_id') = ?1
+                OR json_extract(payload_json, '$.snapshot.date') = ?1
+                OR json_extract(payload_json, '$.snapshot.id') = ?1`
+          )
+            .bind(targetDate)
+            .run();
+        } else {
+          result = await env.DB_SCM.prepare("DELETE FROM uploads WHERE id = ?1")
+            .bind(targetId)
+            .run();
+        }
+
+        return jsonResponse(
+          {
+            ok: true,
+            deleted_date: targetDate || null,
+            deleted_id: targetId || null,
+            changes: result?.meta?.changes ?? 0,
+          },
+          200,
           { "Cache-Control": "no-store" }
         );
       }
